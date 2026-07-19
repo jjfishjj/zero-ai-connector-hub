@@ -1,13 +1,16 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
+import { importOpenApi } from "../lib/openapi-to-mcp";
 import styles from "./Workbench.module.css";
 
 type View = "Dashboard" | "Projects" | "Connectors" | "Scan" | "Tools" | "Test" | "Export" | "Monitor";
 type ConnectorType = "Website" | "REST API" | "OpenAPI" | "Document";
 type Project = { id: number; name: string; description: string; created: string };
 type Connector = { id: number; name: string; type: ConnectorType; source: string; status: "Ready" | "Draft" };
-type Tool = { id: number; name: string; description: string; kind: string; inputSchema: string; outputSchema: string; version: string };
+type Tool = { id: number; name: string; description: string; kind: string; inputSchema: string; outputSchema: string; version: string; invocation?: { baseUrl: string; method: string; path: string; authHeader: string } };
+
+const WORLDMONITOR_OPENAPI = "https://www.worldmonitor.app/openapi.json";
 
 const views: { name: View; icon: string }[] = [
   { name: "Dashboard", icon: "⌂" }, { name: "Projects", icon: "□" }, { name: "Connectors", icon: "◇" },
@@ -51,10 +54,12 @@ export default function Workbench() {
   const [testInput, setTestInput] = useState('{ "keyword": "AI" }');
   const [testResult, setTestResult] = useState("");
   const [testing, setTesting] = useState(false);
+  const [apiKey, setApiKey] = useState("");
+  const [importing, setImporting] = useState(false);
   const [exportType, setExportType] = useState<"MCP" | "OpenAI Tool" | "JSON Schema">("MCP");
 
   const activeTool = tools.find((tool) => tool.id === selectedTool) ?? tools[0];
-  const exportCode = useMemo(() => buildExport(activeTool, exportType), [activeTool, exportType]);
+  const exportCode = useMemo(() => buildExport(activeTool, exportType, tools), [activeTool, exportType, tools]);
 
   function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,6 +81,42 @@ export default function Workbench() {
     setNotice(`${type} connector added as a draft.`); event.currentTarget.reset();
   }
 
+  async function importWorldMonitor() {
+    if (importing) return;
+    setImporting(true);
+    setNotice("Reading the official WorldMonitor OpenAPI document…");
+    try {
+      const imported = await importOpenApi(WORLDMONITOR_OPENAPI);
+      const converted: Tool[] = imported.tools.map((tool, index) => ({
+        id: 10_000 + index,
+        name: tool.name,
+        description: tool.description,
+        kind: tool.kind,
+        inputSchema: JSON.stringify(tool.inputSchema, null, 2),
+        outputSchema: JSON.stringify(tool.outputSchema, null, 2),
+        version: tool.version,
+        invocation: tool.invocation,
+      }));
+      setTools(converted);
+      setSelectedTool(converted[0].id);
+      setConnectors((items) => [{ id: Date.now(), name: imported.title, type: "OpenAPI", source: WORLDMONITOR_OPENAPI, status: "Ready" }, ...items.filter((item) => item.source !== WORLDMONITOR_OPENAPI)]);
+      setLogs([
+        `✓ Downloaded ${imported.title} ${imported.version}`,
+        `✓ Detected ${converted.length} HTTP operations`,
+        "✓ Resolved request and response JSON Schemas",
+        "✓ Generated Universal Tool Definitions",
+        "✓ MCP bundle is ready in Export Center",
+      ]);
+      setScanStep(scanSteps.length);
+      setNotice(`${converted.length} WorldMonitor API operations converted to MCP tools.`);
+      setView("Tools");
+    } catch (error) {
+      setNotice(error instanceof Error ? `Import failed: ${error.message}` : "OpenAPI import failed.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   function runScan() {
     if (scanRunning) return;
     setScanRunning(true); setScanStep(0); setLogs(["Source accepted. Starting deterministic demo scan…"]);
@@ -89,15 +130,25 @@ export default function Workbench() {
     setTools((items) => items.map((tool) => tool.id === selectedTool ? { ...tool, [field]: value } : tool));
   }
 
-  function runTest() {
+  async function runTest() {
     setTesting(true); setTestResult("");
-    window.setTimeout(() => {
-      try {
-        const input = JSON.parse(testInput) as Record<string, unknown>;
+    try {
+      const input = JSON.parse(testInput) as Record<string, unknown>;
+      if (activeTool.invocation) {
+        if (activeTool.invocation.method !== "GET") throw new Error("Live execution is currently limited to safe GET operations.");
+        const target = new URL(activeTool.invocation.path, activeTool.invocation.baseUrl);
+        for (const [key, value] of Object.entries(input)) if (value !== undefined && value !== null) target.searchParams.set(key, String(value));
+        const response = await fetch(target, { headers: apiKey ? { [activeTool.invocation.authHeader]: apiKey } : {} });
+        const body = await response.json().catch(() => ({ error: "Response was not JSON." }));
+        setTestResult(JSON.stringify({ ok: response.ok, status: response.status, live: true, data: body }, null, 2));
+      } else {
         setTestResult(JSON.stringify({ ok: true, simulated: true, tool: activeTool.name, input, data: [{ title: "AI connector patterns", url: "https://example.com/articles/connectors" }], latency_ms: 84 }, null, 2));
-      } catch { setTestResult(JSON.stringify({ ok: false, error: "Input must be valid JSON." }, null, 2)); }
+      }
+    } catch (error) {
+      setTestResult(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : "Request failed." }, null, 2));
+    } finally {
       setTesting(false);
-    }, 650);
+    }
   }
 
   async function copyExport() {
@@ -121,10 +172,10 @@ export default function Workbench() {
       <div className={styles.notice} role="status"><span>i</span>{notice}</div>
       {view === "Dashboard" && <Dashboard projects={projects} connectors={connectors} tools={tools} go={setView} />}
       {view === "Projects" && <Projects projects={projects} create={() => setProjectModal(true)} />}
-      {view === "Connectors" && <Connectors connectors={connectors} onCreate={createConnector} />}
+      {view === "Connectors" && <Connectors connectors={connectors} onCreate={createConnector} importWorldMonitor={importWorldMonitor} importing={importing} />}
       {view === "Scan" && <Scan step={scanStep} running={scanRunning} logs={logs} run={runScan} />}
       {view === "Tools" && <Tools tools={tools} selected={selectedTool} select={setSelectedTool} active={activeTool} update={updateTool} />}
-      {view === "Test" && <TestConsole tool={activeTool} input={testInput} setInput={setTestInput} result={testResult} running={testing} run={runTest} />}
+      {view === "Test" && <TestConsole tool={activeTool} input={testInput} setInput={setTestInput} apiKey={apiKey} setApiKey={setApiKey} result={testResult} running={testing} run={runTest} />}
       {view === "Export" && <ExportPanel type={exportType} setType={setExportType} code={exportCode} copy={copyExport} download={downloadExport} />}
       {view === "Monitor" && <Monitor />}
     </section>
@@ -138,19 +189,19 @@ function Dashboard({ projects, connectors, tools, go }: { projects: Project[]; c
   return <div className={styles.content}><SectionHead eyebrow="Universal connector workbench" title="Good morning, Builder." copy="Turn Website, REST API, OpenAPI, or Documents into portable AI tool definitions." action={<button className={styles.primary} onClick={() => go("Connectors")}>Add connector</button>} /><div className={styles.kpis}>{kpis.map(([value, label, meta]) => <article key={String(label)}><span>{label}</span><strong>{value}</strong><small>{meta}</small></article>)}</div><div className={styles.twoCol}><article className={styles.panel}><PanelHead title="Recent projects" meta="View all" /><div className={styles.rows}>{projects.slice(0, 4).map(p => <div key={p.id}><span className={styles.avatar}>{p.name.slice(0, 2).toUpperCase()}</span><div><strong>{p.name}</strong><small>{p.description}</small></div><em>{p.created}</em></div>)}</div></article><article className={styles.panel}><PanelHead title="MVP pipeline" meta="5 stages" /><div className={styles.pipeline}>{scanSteps.map((s, i) => <div key={s}><span>{i + 1}</span><strong>{s}</strong><small>{i < 3 ? "Ready" : "Review"}</small></div>)}</div></article></div><p style={{ marginTop: 20, color: "#657083", fontSize: 12 }}><strong>Connector Engine</strong> and <strong>Universal Tool Definition</strong> are included in Phase 1. <strong>Authentication Center</strong>, <strong>Plugin Marketplace</strong>, and broader <strong>V1 milestones</strong> remain roadmap items.</p></div>;
 }
 function Projects({ projects, create }: { projects: Project[]; create: () => void }) { return <div className={styles.content}><SectionHead eyebrow="Projects" title="Organize sources by outcome." copy="Each project keeps its connectors and generated tools together." action={<button className={styles.primary} onClick={create}>＋ Create project</button>} /><div className={styles.cardGrid}>{projects.map(p => <article className={styles.projectCard} key={p.id}><span className={styles.avatar}>{p.name.slice(0, 2).toUpperCase()}</span><h3>{p.name}</h3><p>{p.description || "No description yet."}</p><div><small>{p.created}</small><strong>Open →</strong></div></article>)}</div></div>; }
-function Connectors({ connectors, onCreate }: { connectors: Connector[]; onCreate: (e: FormEvent<HTMLFormElement>) => void }) {
+function Connectors({ connectors, onCreate, importWorldMonitor, importing }: { connectors: Connector[]; onCreate: (e: FormEvent<HTMLFormElement>) => void; importWorldMonitor: () => void; importing: boolean }) {
   const [type, setType] = useState<ConnectorType>("Website");
-  return <div className={styles.content}><SectionHead eyebrow="Connector Engine" title="Add a source." copy="Phase 1 supports four focused source types. This prototype stores configuration locally." /><div className={styles.twoCol}><form className={styles.panelForm} onSubmit={onCreate}><PanelHead title="New connector" meta="Local draft" /><div className={styles.typeGrid}>{(Object.keys(connectorHints) as ConnectorType[]).map(t => <button type="button" className={type === t ? styles.selectedType : ""} onClick={() => setType(t)} key={t}>{t}</button>)}</div><input type="hidden" name="type" value={type} /><label>Connector name<input required name="name" placeholder={`${type} connector`} /></label><label>{connectorHints[type].label}<input required name="source" placeholder={connectorHints[type].placeholder} /></label><label>Authentication<select name="auth"><option>None</option><option>API Key</option><option>Bearer token</option><option>Basic auth</option></select></label><button className={styles.primary}>Save connector</button></form><article className={styles.panel}><PanelHead title="Connected sources" meta={`${connectors.length} total`} /><div className={styles.connectorList}>{connectors.map(c => <div key={c.id}><span className={styles.connectorIcon}>{c.type.slice(0, 1)}</span><div><strong>{c.name}</strong><small>{c.type} · {c.source}</small></div><em className={c.status === "Ready" ? styles.ready : styles.draft}>{c.status}</em></div>)}</div></article></div></div>;
+  return <div className={styles.content}><SectionHead eyebrow="Connector Engine" title="Add a source." copy="Import a live OpenAPI contract and turn every operation into a portable MCP tool." action={<button className={styles.primary} disabled={importing} onClick={importWorldMonitor}>{importing ? "Importing…" : "Import WorldMonitor API"}</button>} /><div className={styles.sourceCallout}><strong>WorldMonitor official source</strong><span>{WORLDMONITOR_OPENAPI}</span><small>The specification is fetched directly in your browser. No WorldMonitor source code or API key is copied into Zero.</small></div><div className={styles.twoCol}><form className={styles.panelForm} onSubmit={onCreate}><PanelHead title="New connector" meta="Local draft" /><div className={styles.typeGrid}>{(Object.keys(connectorHints) as ConnectorType[]).map(t => <button type="button" className={type === t ? styles.selectedType : ""} onClick={() => setType(t)} key={t}>{t}</button>)}</div><input type="hidden" name="type" value={type} /><label>Connector name<input required name="name" placeholder={`${type} connector`} /></label><label>{connectorHints[type].label}<input required name="source" placeholder={connectorHints[type].placeholder} /></label><label>Authentication<select name="auth"><option>None</option><option>API Key</option><option>Bearer token</option><option>Basic auth</option></select></label><button className={styles.primary}>Save connector</button></form><article className={styles.panel}><PanelHead title="Connected sources" meta={`${connectors.length} total`} /><div className={styles.connectorList}>{connectors.map(c => <div key={c.id}><span className={styles.connectorIcon}>{c.type.slice(0, 1)}</span><div><strong>{c.name}</strong><small>{c.type} · {c.source}</small></div><em className={c.status === "Ready" ? styles.ready : styles.draft}>{c.status}</em></div>)}</div></article></div></div>;
 }
 function Scan({ step, running, logs, run }: { step: number; running: boolean; logs: string[]; run: () => void }) { return <div className={styles.content}><SectionHead eyebrow="AI Discovery" title="Scan and understand a source." copy="A deterministic demo of the intended pipeline. No remote crawl or AI request is made." action={<button className={styles.primary} disabled={running} onClick={run}>{running ? "Scanning…" : "Run demo scan"}</button>} /><div className={styles.scanSteps}>{scanSteps.map((s, i) => <div className={step > i ? styles.complete : step === i && running ? styles.current : ""} key={s}><span>{step > i ? "✓" : i + 1}</span><strong>{s}</strong></div>)}</div><article className={`${styles.panel} ${styles.logs}`}><PanelHead title="Scan logs" meta={running ? "Live demo" : "Idle"} /><pre>{logs.join("\n")}</pre></article></div>; }
 function Tools({ tools, selected, select, active, update }: { tools: Tool[]; selected: number; select: (id: number) => void; active: Tool; update: (f: keyof Tool, v: string) => void }) { return <div className={styles.content}><SectionHead eyebrow="Universal Tool Definition" title="Review generated tools." copy="Edit the canonical contract before testing or exporting it." /><div className={styles.toolLayout}><div className={styles.toolList}>{tools.map(t => <button className={selected === t.id ? styles.activeTool : ""} onClick={() => select(t.id)} key={t.id}><span>{t.kind}</span><strong>{t.name}</strong><small>v{t.version}</small></button>)}</div><div className={styles.editor}><label>Tool name<input value={active.name} onChange={e => update("name", e.target.value)} /></label><label>Description<textarea rows={2} value={active.description} onChange={e => update("description", e.target.value)} /></label><div className={styles.schemaGrid}><label>Input schema<textarea rows={12} value={active.inputSchema} onChange={e => update("inputSchema", e.target.value)} /></label><label>Output schema<textarea rows={12} value={active.outputSchema} onChange={e => update("outputSchema", e.target.value)} /></label></div><div className={styles.saved}>✓ Changes are saved in local React state</div></div></div></div>; }
-function TestConsole({ tool, input, setInput, result, running, run }: { tool: Tool; input: string; setInput: (v: string) => void; result: string; running: boolean; run: () => void }) { return <div className={styles.content}><SectionHead eyebrow="Tool Testing" title="Run a safe simulated request." copy="Postman-style feedback without calling an external source." action={<button className={styles.primary} disabled={running} onClick={run}>{running ? "Running…" : "▷ Run test"}</button>} /><div className={styles.consoleGrid}><article className={styles.codePanel}><PanelHead title={`${tool.name} input`} meta="JSON" /><textarea value={input} onChange={e => setInput(e.target.value)} spellCheck={false} /></article><article className={styles.codePanel}><PanelHead title="Output" meta={result ? "200 · simulated" : "Waiting"} /><pre>{running ? "Running local validation…" : result || "Run the tool to see structured output."}</pre></article></div></div>; }
+function TestConsole({ tool, input, setInput, apiKey, setApiKey, result, running, run }: { tool: Tool; input: string; setInput: (v: string) => void; apiKey: string; setApiKey: (v: string) => void; result: string; running: boolean; run: () => void }) { return <div className={styles.content}><SectionHead eyebrow="Tool Testing" title={tool.invocation ? "Execute a WorldMonitor API tool." : "Run a safe simulated request."} copy={tool.invocation ? `${tool.invocation.method} ${tool.invocation.baseUrl}${tool.invocation.path}` : "Postman-style feedback without calling an external source."} action={<button className={styles.primary} disabled={running} onClick={run}>{running ? "Running…" : "▷ Run test"}</button>} />{tool.invocation && <label className={styles.secretField}>WorldMonitor API key (memory only)<input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} autoComplete="off" placeholder="wm_…" /><small>Sent only to api.worldmonitor.app as {tool.invocation.authHeader}. Never persisted.</small></label>}<div className={styles.consoleGrid}><article className={styles.codePanel}><PanelHead title={`${tool.name} input`} meta="JSON" /><textarea value={input} onChange={e => setInput(e.target.value)} spellCheck={false} /></article><article className={styles.codePanel}><PanelHead title="Output" meta={result ? (tool.invocation ? "Live response" : "Simulated response") : "Waiting"} /><pre>{running ? "Executing request…" : result || "Run the tool to see structured output."}</pre></article></div></div>; }
 function ExportPanel({ type, setType, code, copy, download }: { type: "MCP" | "OpenAI Tool" | "JSON Schema"; setType: (v: "MCP" | "OpenAI Tool" | "JSON Schema") => void; code: string; copy: () => void; download: () => void }) { return <div className={styles.content}><SectionHead eyebrow="Export Center" title="Ship one contract three ways." copy="Generate portable Phase 1 definitions from the current Universal Tool Definition." /><div className={styles.exportTabs}>{(["MCP", "OpenAI Tool", "JSON Schema"] as const).map(t => <button className={type === t ? styles.selectedType : ""} onClick={() => setType(t)} key={t}>{t}</button>)}</div><article className={styles.codePanel}><PanelHead title={`${type} preview`} meta="Generated locally" /><pre>{code}</pre><div className={styles.actions}><button onClick={copy}>Copy</button><button className={styles.primary} onClick={download}>Download JSON</button></div></article></div>; }
 function Monitor() { return <div className={styles.content}><SectionHead eyebrow="Monitor Center" title="Know what needs attention." copy="Representative local demo metrics; production telemetry is not connected." /><div className={styles.kpis}>{[["99.2%", "Success rate", "Demo"], ["184 ms", "Median latency", "Simulated"], ["12", "Runs today", "Local"], ["0", "Errors", "Last 24h"]].map(([v,l,m]) => <article key={l}><span>{l}</span><strong>{v}</strong><small>{m}</small></article>)}</div><article className={styles.panel}><PanelHead title="Recent activity" meta="Prototype data" /><div className={styles.activity}>{["search_product completed", "MCP definition generated", "Product API connector scanned", "search_faq contract updated"].map((x,i) => <div key={x}><span className={styles.dot}/><strong>{x}</strong><small>{["2m", "18m", "1h", "3h"][i]}</small></div>)}</div></article></div>; }
 function PanelHead({ title, meta }: { title: string; meta: string }) { return <div className={styles.panelHead}><strong>{title}</strong><span>{meta}</span></div>; }
-function buildExport(tool: Tool, type: "MCP" | "OpenAI Tool" | "JSON Schema") {
+function buildExport(tool: Tool, type: "MCP" | "OpenAI Tool" | "JSON Schema", allTools: Tool[]) {
   const input = safeJson(tool.inputSchema); const output = safeJson(tool.outputSchema);
-  if (type === "MCP") return JSON.stringify({ name: "ai-connector-hub", version: tool.version, tools: [{ name: tool.name, description: tool.description, inputSchema: input }] }, null, 2);
+  if (type === "MCP") return JSON.stringify({ name: "zero-openapi-mcp", version: tool.version, source: allTools[0]?.invocation?.baseUrl ?? "local", tools: allTools.map(item => ({ name: item.name, description: item.description, inputSchema: safeJson(item.inputSchema), ...(item.invocation ? { "x-invocation": item.invocation } : {}) })) }, null, 2);
   if (type === "OpenAI Tool") return JSON.stringify({ type: "function", function: { name: tool.name, description: tool.description, parameters: input } }, null, 2);
   return JSON.stringify({ $schema: "https://json-schema.org/draft/2020-12/schema", title: tool.name, description: tool.description, input, output }, null, 2);
 }

@@ -111,3 +111,25 @@ test("metadata remains product-specific", async () => {
   assert.match(layout, /AI Connector Hub/);
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
 });
+
+test("WorldMonitor OpenAPI importer converts operations without persisting credentials", async () => {
+  const [page, importer] = await Promise.all([
+    readFile(new URL("../app/components/Workbench.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/lib/openapi-to-mcp.ts", import.meta.url), "utf8"),
+  ]);
+
+  assertContainsAll(page, [
+    /https:\/\/www\.worldmonitor\.app\/openapi\.json/,
+    /Import WorldMonitor API/,
+    /memory only/i,
+  ]);
+  assertContainsAll(importer, [
+    /X-WorldMonitor-Key/,
+    /OpenAPI imports must use HTTPS/,
+    /HTTP_METHODS/,
+    /buildInputSchema/,
+    /buildOutputSchema/,
+    /resolveSchema/,
+  ]);
+  assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie/);
+});

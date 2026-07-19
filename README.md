@@ -37,6 +37,20 @@ type check, lint, build, and rendered HTML checks on every pull request.
 The `Deploy GitHub Pages` workflow publishes it whenever `main` is pushed.
 In the repository settings, Pages must use **GitHub Actions** as its source.
 
+## WorldMonitor OpenAPI → MCP
+
+Open **Connectors** and choose **Import WorldMonitor API**. Zero fetches the
+official `https://www.worldmonitor.app/openapi.json` contract in the browser,
+converts every HTTP operation into a Universal Tool Definition, and generates a
+downloadable MCP tool bundle in **Export**. The current WorldMonitor contract
+contains 196 operations across 35 service groups.
+
+The API key field in **Test** is memory-only and is sent directly to
+`api.worldmonitor.app` as `X-WorldMonitor-Key`; it is never persisted. Live
+execution is intentionally restricted to GET operations. WorldMonitor already
+offers its own official MCP endpoint at `https://worldmonitor.app/mcp`; Zero's
+conversion path exists to demonstrate and validate the generic OpenAPI importer.
+
 ## Main Files
 
 - `app/page.tsx`: interactive MVP application shell and workflows
