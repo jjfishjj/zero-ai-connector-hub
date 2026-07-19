@@ -1,0 +1,15 @@
+file 'frames/01-hero.png'
+duration 3
+file 'frames/02-proof.png'
+duration 3
+file 'frames/03-manifesto.png'
+duration 3
+file 'frames/04-method.png'
+duration 3
+file 'frames/05-system.png'
+duration 3
+file 'frames/06-cta.png'
+duration 3
+file 'frames/07-dashboard.png'
+duration 4
+file 'frames/07-dashboard.png'

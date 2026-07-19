@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "../app/globals.css";
-import Workbench from "../app/components/Workbench";
+import HomePage from "../app/components/HomePage";
 
 const root = document.getElementById("root");
 
@@ -11,6 +11,6 @@ if (!root) {
 
 createRoot(root).render(
   <React.StrictMode>
-    <Workbench />
+    <HomePage dashboardHref="./dashboard/" />
   </React.StrictMode>,
 );

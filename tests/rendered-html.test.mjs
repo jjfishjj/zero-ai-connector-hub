@@ -22,27 +22,25 @@ function assertContainsAll(value, patterns) {
   for (const pattern of patterns) assert.match(value, pattern);
 }
 
-test("server-renders the Zero dashboard app shell", async () => {
+test("server-renders the Zero marketing homepage", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
 
   const html = await response.text();
   assertContainsAll(html, [
-    /AI Connector Hub/i,
-    /Dashboard/i,
-    /Projects/i,
-    /Connectors/i,
-    />Scan</i,
-    /Tools/i,
-    />Export</i,
-    /Monitor/i,
+    /ANY API/i,
+    /ONE TOOL LAYER/i,
+    /Open workbench/i,
+    /WorldMonitor operations discovered/i,
+    /A workflow with/i,
+    /SHIP SOMETHING/i,
   ]);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/);
 });
 
 test("dashboard shell exposes basic navigation and content landmarks", async () => {
-  const html = await (await render()).text();
+  const html = await (await render("/dashboard")).text();
 
   assert.match(html, /<main\b/i);
   assert.match(html, /<nav\b[^>]*(?:aria-label|aria-labelledby)=/i);
