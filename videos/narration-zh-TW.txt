@@ -1,0 +1,31 @@
+AI Connector Hub——讓任何系統，一鍵接上 AI。
+
+大家好，今天我要介紹的是 AI Connector Hub。
+
+隨著 ChatGPT、Claude、Gemini，以及各種 AI Agent 快速普及，企業開始面臨一個共同的問題：明明已經有網站、API、資料庫與各種企業系統，但 AI 卻無法直接理解與使用。
+
+目前企業如果希望 AI 能操作內部系統，通常需要工程師撰寫大量 API、建立 MCP Server、設計 Tool Calling，甚至還要處理認證、安全性與維護問題。整個流程不但耗時，也需要高度技術能力，成為企業導入 AI 最大的門檻之一。
+
+AI Connector Hub 的目標，就是消除這個門檻。
+
+我們打造的是一個 AI Integration Platform，讓任何網站、API、資料庫、文件、SaaS 服務，都能在幾分鐘內轉換成 AI 可直接使用的工具。
+
+使用流程非常簡單。
+
+第一步，只需要輸入網站網址、匯入 OpenAPI 文件，或連接資料庫。
+
+第二步，AI Connector Hub 會自動分析內容，辨識網站功能、API 能力、資料結構與可操作的流程，例如搜尋、登入、查詢產品、下載文件、建立訂單等。
+
+第三步，系統會自動建立標準化的 AI Tool，並產生完整的輸入輸出 Schema、權限設定與測試介面。
+
+最後，只需按下一個按鈕，就能將這些能力匯出為 MCP、OpenAI Tool Calling，或其他 AI 平台所需的格式，立即讓 ChatGPT、Claude、Gemini，或各種 AI Agent 使用。
+
+我們最大的特色，不是單純產生 MCP，而是建立一套 Universal Tool Definition。所有網站、API、資料庫，都會先轉換成統一的工具模型，再依需求輸出到不同 AI 平台。這代表未來無論 AI 標準如何演進，我們都能快速支援，而不受限於單一協定。
+
+除了 Connector，我們也規劃建立完整的 Marketplace，讓企業與開發者分享、安裝、管理各種 Connector，形成可持續擴展的生態系。
+
+我們相信，未來每一家企業都會有自己的 AI Agent，而 AI Connector Hub，將成為這些 AI Agent 與企業系統之間最重要的橋樑。
+
+我們希望打造的不只是一套工具，而是 AI 時代的連接層，讓任何企業、任何系統、任何 AI，都能快速、安全且標準化地互相協作。
+
+AI Connector Hub。Connect Anything. Power Every AI.
